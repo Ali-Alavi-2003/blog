@@ -1,0 +1,84 @@
+
+services:
+  web:
+    build: .
+    container_name: blog-web
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/src
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:18.7
+    container_name: blog-db
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: blog-rabbitmq
+    env_file:
+      - .env
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: unless-stopped
+  
+  
+  celery:
+    build: .
+    container_name: blog-celery
+    command: celery -A src.celery_conf:celery_app worker --loglevel=info
+    volumes:
+      - .:/src
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  celery-beat:
+    build: .
+    container_name: blog-celery-beat
+    command: celery -A src.celery_conf:celery_app beat --loglevel=info
+    volumes:
+      - .:/src
+    env_file:
+      - .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+  
+volumes:
+  postgres_data:
+  rabbitmq_data:
